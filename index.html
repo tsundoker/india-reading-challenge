@@ -102,6 +102,7 @@ html{scroll-behavior:smooth;scroll-padding-top:16px}
 </details>
 </nav>
 <header><h1>India Reading Challenge</h1><p class="sub">Read books from every Indian state and union territory. Add as many books as you like to each place.</p></header>
+<section class="stats-grid" aria-label="Community statistics"><div class="stat-card"><strong id="stat-books">—</strong><span>Books added</span></div><div class="stat-card"><strong id="stat-read">—</strong><span>Books completed</span></div><div class="stat-card"><strong id="stat-places">—</strong><span>Places with books</span></div><div class="stat-card"><strong id="stat-readers">—</strong><span>Readers</span></div></section>
 
 <div class="count" id="count"></div>
 <div class="map-tools" id="challenge-map"><input id="state-search" list="state-options" placeholder="Search for a state or union territory…" aria-label="Search state or union territory"><datalist id="state-options"></datalist><button class="b" id="reset-map" type="button">Reset map selection</button></div>
@@ -187,53 +188,8 @@ function renderCompletedBoard(){var b=$('completedboard');b.innerHTML='';var byU
 function renderPlaceBooks(){var b=$('placebooks');b.innerHTML='';var byPlace={};BOOKS.forEach(x=>{(byPlace[x.state]||(byPlace[x.state]=[])).push(x)});var places=Object.keys(byPlace).sort((a,c)=>a.localeCompare(c));if(!places.length){b.appendChild(node('p','No books have been added yet.','hint'));return}places.forEach(place=>{var unique={};byPlace[place].forEach(book=>{var key=(book.title||'').trim().toLocaleLowerCase()+'\u0000'+(book.author||'').trim().toLocaleLowerCase();if(!unique[key])unique[key]=book});var books=Object.values(unique).sort((a,c)=>(a.title||'').localeCompare(c.title||'',undefined,{sensitivity:'base'})||(a.author||'').localeCompare(c.author||'',undefined,{sensitivity:'base'}));var d=document.createElement('details');var summary=node('summary',pretty(place)+' — '+books.length+' '+(books.length===1?'book':'books'));d.appendChild(summary);var ul=node('ul');books.forEach(book=>{var li=node('li');li.appendChild(node('b',book.title));if(book.author)li.appendChild(node('span',' — '+book.author));ul.appendChild(li)});d.appendChild(ul);b.appendChild(d)})}
 async function loadData(){if(!supabaseClient)return;var [br,pr]=await Promise.all([supabaseClient.from('books').select('id,user_id,state,title,author,created_at,is_read,read_at').order('created_at',{ascending:false}),supabaseClient.from('profiles').select('id,display_name')]);if(br.error){msg('Could not load books: '+br.error.message);return}if(pr.error){msg('Could not load member names: '+pr.error.message);return}BOOKS=(br.data||[]).filter(x=>MAP.s[x.state]);PROFILES={};(pr.data||[]).forEach(p=>PROFILES[p.id]=p.display_name||'Reader');render()}
 async function setSession(session){ME=session&&session.user?session.user.id:null;$('account-trigger').textContent=ME?((session.user.user_metadata&&session.user.user_metadata.display_name)||session.user.email.split('@')[0]):'Sign in';if(ME)$('account-menu').open=false;$('authforms').hidden=!!ME;$('signedin').hidden=!ME;$('authstatus').textContent=ME?'Signed in. Your books appear in your list and the community leaderboard.':'Browse community books and the public leaderboard below. Sign in to add books and see your personal map.';if(ME){var u=session.user;var name=(u.user_metadata&&u.user_metadata.display_name)||u.email.split('@')[0];await supabaseClient.from('profiles').upsert({id:ME,display_name:name},{onConflict:'id'});msg('Signed in successfully.');}else msg('');await loadData()}
-async function auth(action){
-  if(!supabaseClient){msg('Sign-in is unavailable because the database connection has not loaded. Please refresh the page and try again.');return}
-  var email=$('email').value.trim(),password=$('password').value,display_name=$('displayname').value.trim();
-  if(!email||!password){msg('Enter your email and password.');return}
-  var buttons=[$('signup'),$('login')];buttons.forEach(b=>b.disabled=true);msg('Please wait…');
-  try{
-    var r;
-    if(action==='signup'){
-      r=await supabaseClient.auth.signUp({email,password,options:{data:{display_name:display_name||email.split('@')[0]}}});
-      if(!r.error&&!r.data.session){msg('Account created. Check your email for the confirmation link, then sign in.');return}
-    }else{
-      r=await supabaseClient.auth.signInWithPassword({email,password});
-    }
-    if(r.error){msg(r.error.message);return}
-    await setSession(r.data.session);
-  }catch(error){
-    msg('Could not sign in: '+(error&&error.message?error.message:'Unexpected error. Please try again.'));
-  }finally{
-    buttons.forEach(b=>b.disabled=false);
-  }
-}
-async function start(){
-  build();
-  $('state-search').addEventListener('change',()=>{var value=$('state-search').value.trim().toLocaleLowerCase();var match=NAMES.find(n=>pretty(n).toLocaleLowerCase()===value||n.toLocaleLowerCase()===value);if(match){pick(match);$('panel').scrollIntoView({behavior:'smooth',block:'nearest'})}});
-  $('reset-map').onclick=()=>{sel=null;editingId=null;$('state-search').value='';render()};
-  $('signup').type='button';$('login').type='button';$('logout').type='button';
-  $('signup').addEventListener('click',()=>auth('signup'));
-  $('login').addEventListener('click',()=>auth('login'));
-  $('logout').addEventListener('click',async()=>{
-    if(!supabaseClient){msg('The database connection is not available.');return}
-    try{var result=await supabaseClient.auth.signOut();if(result.error){msg(result.error.message);return}await setSession(null)}
-    catch(error){msg('Could not sign out: '+(error&&error.message?error.message:'Please try again.'))}
-  });
-  render();
-  var url=window.SUPABASE_URL||'',key=window.SUPABASE_ANON_KEY||'';
-  if(!url||!key){$('authstatus').textContent='The site owner must add the Supabase project URL and publishable/anon key in config.js before the community can go live.';$('note').textContent='Database setup is required before registration and shared data will work.';return}
-  if(!window.supabase||typeof window.supabase.createClient!=='function'){$('authstatus').textContent='The sign-in service did not load. Check your internet connection, refresh the page, and try again.';return}
-  try{
-    supabaseClient=window.supabase.createClient(url,key);
-    var result=await supabaseClient.auth.getSession();
-    if(result.error)throw result.error;
-    await setSession(result.data.session);
-    supabaseClient.auth.onAuthStateChange((_event,s)=>{setTimeout(()=>setSession(s),0)});
-  }catch(error){
-    $('authstatus').textContent='Could not connect to the sign-in service: '+(error&&error.message?error.message:'Please refresh and try again.');
-  }
-}
+async function auth(action){var email=$('email').value.trim(),password=$('password').value,display_name=$('displayname').value.trim();if(!email||!password){msg('Enter your email and password.');return}msg('Please wait…');var r;if(action==='signup'){r=await supabaseClient.auth.signUp({email,password,options:{data:{display_name:display_name||email.split('@')[0]}}});if(!r.error&&!r.data.session){msg('Account created. Check your email for the confirmation link, then sign in.');return}}else r=await supabaseClient.auth.signInWithPassword({email,password});if(r.error){msg(r.error.message);return}await setSession(r.data.session)}
+async function start(){build();$('state-search').addEventListener('change',()=>{var value=$('state-search').value.trim().toLocaleLowerCase();var match=NAMES.find(n=>pretty(n).toLocaleLowerCase()===value||n.toLocaleLowerCase()===value);if(match){pick(match);$('panel').scrollIntoView({behavior:'smooth',block:'nearest'})}});$('reset-map').onclick=()=>{sel=null;editingId=null;$('state-search').value='';render()};render();var url=window.SUPABASE_URL||'';var key=window.SUPABASE_ANON_KEY||'';if(!url||!key){$('authstatus').textContent='The site owner must add the Supabase project URL and publishable/anon key in config.js before the community can go live.';$('note').textContent='Database setup is required before registration and shared data will work.';return}supabaseClient=window.supabase.createClient(url,key);$('signup').onclick=()=>auth('signup');$('login').onclick=()=>auth('login');$('logout').onclick=async()=>{await supabaseClient.auth.signOut();await setSession(null)};var {data:{session}}=await supabaseClient.auth.getSession();await setSession(session);supabaseClient.auth.onAuthStateChange((_event,s)=>{setTimeout(()=>setSession(s),0)});}
 document.addEventListener('click',e=>{var menu=$('account-menu');if(menu&&menu.open&&!menu.contains(e.target))menu.open=false});document.addEventListener('keydown',e=>{if(e.key==='Escape')$('account-menu').open=false});
 start();
 </script></body></html>
