@@ -3,6 +3,12 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>India Reading Challenge</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#faf7f2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 
@@ -92,6 +98,22 @@ html{scroll-behavior:smooth;scroll-padding-top:16px}
 .account-menu .auth .row{margin-top:10px}
 @media(max-width:700px){.site-nav{align-items:center}.account-menu{margin-left:0}.account-menu .auth{position:fixed;top:72px;right:14px;max-height:calc(100vh - 90px);overflow:auto}}
 
+
+/* Shareable reading card */
+.share-section{margin:18px 0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;font-family:system-ui,sans-serif}
+.share-section h3{margin:0 0 5px;font-family:Georgia,serif}
+.share-section p{margin:4px 0 10px;color:var(--mute);font-size:.88rem}
+.share-actions{display:flex;gap:8px;flex-wrap:wrap}
+.share-modal{position:fixed;inset:0;z-index:1000;background:#171411b8;display:none;align-items:center;justify-content:center;padding:16px;overflow:auto}
+.share-modal.open{display:flex}
+.share-dialog{width:min(760px,100%);max-height:calc(100vh - 32px);overflow:auto;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 18px 55px #0004}
+.share-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.share-dialog-head h2{font-size:1.25rem;margin:0}
+.share-preview{display:block;width:min(100%,520px);height:auto;margin:14px auto;border:1px solid var(--line);border-radius:10px;background:#faf7f2}
+.share-dialog .small{margin:8px 0}
+.share-format{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.share-format button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent);color:white}
+
 </style>
 </head><body><main>
 <nav class="site-nav" aria-label="Main navigation"><div class="brand">India Reading Challenge</div><div class="site-nav-links"><a href="#challenge-map">Explore map</a><a href="#your-books">Your books</a><a href="#community-catalogue">Catalogue</a><a href="#leaderboard">Leaderboard</a><a href="#literary-passport">Passport</a></div><details class="account-menu" id="account-menu">
@@ -110,6 +132,28 @@ html{scroll-behavior:smooth;scroll-padding-top:16px}
 <details class="your-books-section" id="your-books"><summary><span>Your books</span><span id="yourbookcount" class="small"></span></summary><ul id="list"></ul></details>
 <div class="boards-grid"><section class="board-section" id="community-catalogue"><h3>Books in Challenge</h3><p class="note">All books added by community readers, including books not yet marked as read. Email addresses are never shown.</p><div id="board"><p class="note">Loading community books…</p></div></section><section class="board-section" id="leaderboard"><h3>Leaderboard</h3><p class="note">Ranked by completed books only. Only books marked as read count toward totals and are shown here.</p><div id="completedboard"><p class="note">Loading completed-books leaderboard…</p></div></section></div>
 <section class="feature-grid" aria-label="Reading discovery and progress"><article class="feature-card"><h3>Book of the Day</h3><div id="book-of-day"><p>Discover a community book here.</p></div></article><article class="feature-card" id="literary-passport"><h3>Your Literary Passport</h3><p id="passport-summary">Sign in to track your completed places, or explore community progress.</p><div class="progress-track"><span id="passport-progress"></span></div><p id="passport-detail"></p></article></section>
+
+<section class="share-section" id="share-reading">
+  <h3>Share your reading journey</h3>
+  <p>Create a personal reading card with your completed-books count and the states and union territories you've explored.</p>
+  <div class="share-actions"><button class="b p" id="open-share-card" type="button">Create my reading card</button></div>
+</section>
+<div class="share-modal" id="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-title">
+  <div class="share-dialog">
+    <div class="share-dialog-head"><h2 id="share-title">Your reading card</h2><button class="b" id="close-share-card" type="button" aria-label="Close">Close</button></div>
+    <p class="small" id="share-help">Your card uses your own completed books and completed places. Your email address is never included.</p>
+    <div class="share-format" aria-label="Card format">
+      <button class="b" id="share-square" type="button" aria-pressed="true">Square post</button>
+      <button class="b" id="share-story" type="button" aria-pressed="false">Story</button>
+    </div>
+    <canvas id="share-canvas" class="share-preview" width="1080" height="1080" aria-label="Preview of your shareable reading card"></canvas>
+    <div class="share-actions">
+      <button class="b p" id="download-share-card" type="button">Download PNG</button>
+      <button class="b" id="native-share-card" type="button">Share</button>
+    </div>
+    <p class="small" id="share-status" aria-live="polite"></p>
+  </div>
+</div>
 <section class="board-section place-books-section"><h3>Books by Place</h3><p class="note">Expand a state or union territory to see all community books added there, sorted alphabetically.</p><div id="placebooks"><p class="note">Loading books by place…</p></div></section>
 <p class="note" id="note">Small states and territories are shown as circles on the map. Map boundaries are simplified.</p>
 </main>
@@ -212,7 +256,105 @@ async function auth(action){
     buttons.forEach(b=>b.disabled=false);
   }
 }
+
+var shareCardFormat='square';
+function shareOwnData(){
+  var own=ME?BOOKS.filter(b=>b.user_id===ME):[];
+  var read=own.filter(b=>b.is_read===true);
+  var places=[...new Set(read.map(b=>b.state))].sort((a,b)=>a.localeCompare(b));
+  var profile=(PROFILES[ME]||'').trim();
+  var userName=profile||(window.__IRC_DISPLAY_NAME||'Reader');
+  return {name:userName,books:read.length,places:places,pct:Math.round(places.length/NAMES.length*100)};
+}
+function roundedRect(ctx,x,y,w,h,r){
+  ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+}
+function fitText(ctx,text,maxWidth,font){
+  ctx.font=font;var value=String(text||'');
+  while(value.length>3&&ctx.measureText(value).width>maxWidth)value=value.slice(0,-2)+'…';
+  return value;
+}
+function drawReadingCard(format){
+  var canvas=$('share-canvas'),ctx=canvas.getContext('2d'),data=shareOwnData();
+  var story=format==='story',W=1080,H=story?1920:1080;
+  canvas.width=W;canvas.height=H;
+  var bg='#faf7f2',ink='#2a2622',mute='#7a7068',line='#e3dccf',green='#2f7d5b',salmon='#f3c8bb',accent='#c8501e',empty='#e9e2d4';
+  ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+  // Minimal frame and restrained corner accents
+  ctx.strokeStyle=line;ctx.lineWidth=2;roundedRect(ctx,34,34,W-68,H-68,28);ctx.stroke();
+  ctx.fillStyle='#e8e0d2';ctx.beginPath();ctx.arc(W-5,0,190,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#dce5d8';ctx.beginPath();ctx.arc(0,H,210,0,Math.PI*2);ctx.fill();
+  ctx.textAlign='center';ctx.fillStyle=accent;ctx.font='52px Georgia';ctx.fillText('↗',W/2,story?130:110);
+  ctx.fillStyle=ink;ctx.font='bold 58px Georgia';ctx.fillText('India Reading Challenge',W/2,story?220:195);
+  ctx.fillStyle=mute;ctx.font='22px system-ui';ctx.fillText('MY READING JOURNEY',W/2,story?270:245);
+  ctx.strokeStyle=accent;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(W/2-100,story?294:268);ctx.lineTo(W/2+100,story?294:268);ctx.stroke();
+  ctx.fillStyle=green;ctx.font='bold 42px Georgia';ctx.fillText(fitText(ctx,data.name,850,'bold 42px Georgia'),W/2,story?370:335);
+  var top=story?455:405;
+  // Metric cards
+  var gap=22,cardW=(W-150-gap)/2,cardH=story?165:145;
+  var metrics=[['BOOKS READ',String(data.books)],['PLACES COMPLETED',data.places.length+' / '+NAMES.length]];
+  metrics.forEach((m,i)=>{
+    var x=54+i*(cardW+gap);ctx.fillStyle='#fffdf9';ctx.strokeStyle=line;ctx.lineWidth=2;roundedRect(ctx,x,top,cardW,cardH,20);ctx.fill();ctx.stroke();
+    ctx.textAlign='left';ctx.fillStyle=mute;ctx.font='20px system-ui';ctx.fillText(m[0],x+28,top+48);
+    ctx.fillStyle=ink;ctx.font='bold 58px Georgia';ctx.fillText(m[1],x+28,top+115);
+  });
+  ctx.fillStyle=ink;ctx.textAlign='left';ctx.font='24px system-ui';ctx.fillText('CHALLENGE COMPLETION',70,top+cardH+64);
+  ctx.textAlign='right';ctx.font='bold 30px Georgia';ctx.fillText(data.pct+'%',W-70,top+cardH+64);
+  var barX=70,barY=top+cardH+86,barW=W-140;ctx.fillStyle=line;roundedRect(ctx,barX,barY,barW,18,9);ctx.fill();
+  ctx.fillStyle=green;roundedRect(ctx,barX,barY,barW*data.pct/100,18,9);ctx.fill();
+  // Map: draw actual SVG path data from the existing interactive map.
+  var mapTop=story?930:620,mapHeight=story?600:300,mapWidth=story?537:269;
+  var mapX=(W-mapWidth)/2,mapY=mapTop;
+  ctx.save();ctx.translate(mapX,mapY);ctx.scale(mapWidth/1629,mapHeight/1819);
+  var mapSvg=$('map'),paths=mapSvg.querySelectorAll('[data-n]');
+  paths.forEach(el=>{
+    var state=el.dataset.n,read=data.places.includes(state),hasUnread=ME&&BOOKS.some(b=>b.user_id===ME&&b.state===state);
+    ctx.fillStyle=read?green:(hasUnread?salmon:empty);ctx.strokeStyle=bg;ctx.lineWidth=5;
+    if(el.tagName.toLowerCase()==='path'&&el.getAttribute('d')){var p=new Path2D(el.getAttribute('d'));ctx.fill(p);ctx.stroke(p)}
+    else if(el.tagName.toLowerCase()==='circle'){var cx=Number(el.getAttribute('cx')),cy=Number(el.getAttribute('cy')),r=Number(el.getAttribute('r'))||11;ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.fill();ctx.stroke()}
+  });
+  ctx.restore();
+  var legendY=mapTop+mapHeight+32;
+  ctx.textAlign='center';ctx.font='20px system-ui';ctx.fillStyle=green;ctx.fillRect(190,legendY-18,20,20);ctx.fillStyle=ink;ctx.fillText('Completed',270,legendY);
+  ctx.fillStyle=empty;ctx.fillRect(540,legendY-18,20,20);ctx.strokeStyle='#b9ad9b';ctx.strokeRect(540,legendY-18,20,20);ctx.fillStyle=ink;ctx.fillText('Yet to explore',650,legendY);
+  var footerY=story?1690:980;
+  ctx.fillStyle=ink;ctx.font='italic 32px Georgia';ctx.textAlign='center';ctx.fillText('36 places. Countless stories.',W/2,footerY);
+  ctx.fillText('One literary journey.',W/2,footerY+42);
+  ctx.fillStyle=mute;ctx.font='17px system-ui';ctx.fillText('INDIA READING CHALLENGE',W/2,H-64);
+}
+function openShareCard(){
+  if(!ME){$('account-menu').open=true;$('authstatus').textContent='Please sign in to create your personal reading card. Your card is private to your account.';return}
+  $('share-modal').classList.add('open');document.body.style.overflow='hidden';drawReadingCard(shareCardFormat);
+}
+function closeShareCard(){$('share-modal').classList.remove('open');document.body.style.overflow=''}
+function downloadShareCard(){
+  var canvas=$('share-canvas'),a=document.createElement('a');a.download='india-reading-challenge-'+shareCardFormat+'.png';a.href=canvas.toDataURL('image/png');a.click();$('share-status').textContent='Your reading card has been downloaded.';
+}
+async function shareReadingCard(){
+  var canvas=$('share-canvas');
+  if(!navigator.share||!canvas.toBlob){$('share-status').textContent='Use Download PNG, then share the image from your device.';return}
+  canvas.toBlob(async blob=>{
+    if(!blob){$('share-status').textContent='Could not prepare the image. Please download the PNG instead.';return}
+    var file=new File([blob],'india-reading-challenge.png',{type:'image/png'});
+    try{
+      if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'My India Reading Challenge'});}
+      else $('share-status').textContent='Your browser cannot share image files directly. Please download the PNG.';
+    }catch(err){if(err.name!=='AbortError')$('share-status').textContent='Sharing was not available. Please download the PNG.'}
+  },' image/png'.trim());
+}
+function setupShareCard(){
+  $('open-share-card').addEventListener('click',openShareCard);
+  $('close-share-card').addEventListener('click',closeShareCard);
+  $('share-modal').addEventListener('click',e=>{if(e.target===$('share-modal'))closeShareCard()});
+  $('share-square').addEventListener('click',()=>{shareCardFormat='square';$('share-square').setAttribute('aria-pressed','true');$('share-story').setAttribute('aria-pressed','false');drawReadingCard('square')});
+  $('share-story').addEventListener('click',()=>{shareCardFormat='story';$('share-square').setAttribute('aria-pressed','false');$('share-story').setAttribute('aria-pressed','true');drawReadingCard('story')});
+  $('download-share-card').addEventListener('click',downloadShareCard);
+  $('native-share-card').addEventListener('click',shareReadingCard);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')closeShareCard()});
+}
+
 async function start(){
+  setupShareCard();
   build();
   $('state-search').addEventListener('change',()=>{var value=$('state-search').value.trim().toLocaleLowerCase();var match=NAMES.find(n=>pretty(n).toLocaleLowerCase()===value||n.toLocaleLowerCase()===value);if(match){pick(match);$('panel').scrollIntoView({behavior:'smooth',block:'nearest'})}});
   $('reset-map').onclick=()=>{sel=null;editingId=null;$('state-search').value='';render()};
@@ -240,4 +382,13 @@ async function start(){
 }
 document.addEventListener('click',e=>{var menu=$('account-menu');if(menu&&menu.open&&!menu.contains(e.target))menu.open=false});document.addEventListener('keydown',e=>{if(e.key==='Escape')$('account-menu').open=false});
 start();
-</script></body></html>
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./service-worker.js').catch(error => {
+      console.warn('PWA offline caching could not be enabled:', error);
+    });
+  });
+}
+
+</script></body></html>F
